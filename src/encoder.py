@@ -1,122 +1,123 @@
 import heapq
+import struct
 from collections import Counter
 from itertools import count
+from pathlib import Path
+from PIL import Image
 
-class Node():
-    def __init__(self, char, freq):
-        self.char = char
-        self.freq = freq
-        self.left = None
-        self.right = None
+HEADER_FORMAT = ">4sBIIHQ"
 
-unique_id = count() 
+class Node:
+    def __init__(self, symbol=None, frequency=0, left=None, right=None):
+        self.symbol = symbol
+        self.frequency = frequency
+        self.left = left
+        self.right = right
 
-def build_huffman_tree(frequency):
-    
-    heap = [(freq, next(unique_id), Node(char, freq)) for char, freq in frequency.items()]
-
+def build_huffman_tree(frequencies):
+    tie_breaker = count()
+    heap = [
+        (frequency, next(tie_breaker), Node(symbol, frequency))
+        for symbol, frequency in frequencies.items()
+    ]
     heapq.heapify(heap)
+
+    if not heap:
+        raise ValueError("Cannot encode empty pixel data.")
+
     while len(heap) > 1:
-        freq1, _, node1 = heapq.heappop(heap)
-        freq2, _, node2 = heapq.heappop(heap)
+        frequency_a, _, node_a = heapq.heappop(heap)
+        frequency_b, _, node_b = heapq.heappop(heap)
+        parent = Node(frequency=frequency_a + frequency_b,
+                      left=node_a, right=node_b)
+        heapq.heappush(heap, (parent.frequency, next(tie_breaker), parent))
 
-        node = Node(None, freq1 + freq2)
-        node.left = node1
-        node.right = node2
+    return heap[0][2]
 
-        heapq.heappush(heap, (node.freq, next(unique_id), node))
 
-    root_freq, _, root_node = heapq.heappop(heap)
-    return root_node
+def get_code_lengths(root):
+    lengths = {}
 
-def assign_values_to_frequencies(node):
+    def visit(node, depth):
+        if node.symbol is not None:
+            # A one-symbol alphabet still needs one bit per pixel.
+            lengths[node.symbol] = max(depth, 1)
+            return
+        visit(node.left, depth + 1)
+        visit(node.right, depth + 1)
+
+    visit(root, 0)
+    return lengths
+
+
+def build_canonical_codes(code_lengths):
+    ordered = sorted((length, symbol) for symbol, length in code_lengths.items())
     codes = {}
+    code = 0
+    previous_length = 0
 
-    def dfs(current_node, code, length):
-        if current_node is None:
-            return
+    for length, symbol in ordered:
+        code <<= length - previous_length
+        if code >= (1 << length):
+            raise ValueError("Invalid Huffman code lengths.")
+        codes[symbol] = (code, length)
+        code += 1
+        previous_length = length
 
-        if current_node.char is not None:
-            codes[current_node.char] = (code, length)
-            return
-
-        dfs(current_node.left, code * 2, length + 1)
-        dfs(current_node.right, code * 2 + 1, length + 1)
-
-    dfs(node, 0, 0)
     return codes
 
+def encode(image_path):
+    image_path = Path(image_path)
+    with Image.open(image_path) as image:
+        if image.mode != "L":
+            print("Converting image to grayscale...")
+            image = image.convert("L")
+        else:
+            image.load()
+        width, height = image.size
+        pixel_data = image.tobytes()
 
-def encode(frekanslar, pixel_data, width, height,isim):
-    ana_node = build_huffman_tree(frekanslar)
-    new_dict = assign_values_to_frequencies(ana_node)
+    if width <= 0 or height <= 0 or len(pixel_data) != width * height:
+        raise ValueError("Pixel data size does not match image dimensions.")
 
-    # Huffman kodlarını bit dizisine dönüştür
+    actual_frequencies = Counter(pixel_data)
+
+    tree = build_huffman_tree(actual_frequencies)
+    code_lengths = get_code_lengths(tree)
+    codes = build_canonical_codes(code_lengths)
+
     encoded_data = bytearray()
     current_byte = 0
     bit_count = 0
     total_bits = 0
 
-    for pixel in pixel_data:
-        code, length = new_dict[pixel]
+    for symbol in pixel_data:
+        code, length = codes[symbol]
         total_bits += length
-
         for shift in range(length - 1, -1, -1):
-            bit = (code >> shift) & 1
-            current_byte = (current_byte << 1) | bit
+            current_byte = (current_byte << 1) | ((code >> shift) & 1)
             bit_count += 1
-
             if bit_count == 8:
                 encoded_data.append(current_byte)
                 current_byte = 0
                 bit_count = 0
 
-    # Son byte'ı tamamla
-    padding = 0
-    if bit_count > 0:
-        padding = 8 - bit_count
-        current_byte <<= padding
-        encoded_data.append(current_byte)
+    if bit_count:
+        encoded_data.append(current_byte << (8 - bit_count))
 
-    # .huff dosyasını oluştur
-    import struct
-    from pathlib import Path
-
-    output_path = Path("data/output/"+isim+".huff")
+    output_path = Path(__file__).parent.parent / "data" / "output" / f"{image_path.stem}.huff"
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    with open(output_path, "wb") as file:
-
-        # Header
+    with output_path.open("wb") as file:
         file.write(struct.pack(
-            ">4sIIHQ",
-            b"HUFF",
-            width,
-            height,
-            len(new_dict),
-            total_bits
+            HEADER_FORMAT, b"HUFF", 1, width, height,
+            len(code_lengths), total_bits
         ))
-
-        # Huffman kod tablosu
-        for char, (code, length) in new_dict.items():
-            file.write(struct.pack(">BH", char, length))
-
-            byte_length = (length + 7) // 8
-            code_bytes = code.to_bytes(byte_length, byteorder="big")
-            file.write(code_bytes)
-
-        # Padding bilgisi
-        file.write(struct.pack(">B", padding))
-
-        # Sıkıştırılmış veri
+        # Each entry stores a grayscale symbol and its canonical code length.
+        for symbol, length in sorted(code_lengths.items()):
+            file.write(struct.pack(">BB", symbol, length))
         file.write(encoded_data)
 
-    print(f"Huffman dosyası oluşturuldu: {output_path}")
-    print(f"Orijinal boyut: {len(pixel_data)} byte")
-    print(f"Sıkıştırılmış boyut: {len(encoded_data)} byte")
-    print(f"Padding: {padding} bit")
-
-    return new_dict
-
-    
-
+    project_root = Path(__file__).parent.parent
+    print(f"Huffman file created: {output_path.relative_to(project_root)}")
+    return output_path
