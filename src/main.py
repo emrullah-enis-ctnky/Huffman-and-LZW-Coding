@@ -1,28 +1,31 @@
-from PIL import Image
-from collections import Counter
+import sys
 from pathlib import Path
+import decoder
 import encoder
 
-def load_image(image_path):
-    image = Image.open(image_path)
-    if image.mode != 'L':
-        print("Resim RGB değil, grayscale'e dönüştürülüyor...")
-        image = image.convert('L')  # Convert to grayscale if not already
-    return image
-
-def calculate_frequency(piksel_data):
-    frequency = Counter(piksel_data)
-    return frequency
-
-isim = "coins.png"
-orj_isim = isim[:-4]
-input_resim = Path("data/input/" + isim)
+file_path = Path(__file__).parent.parent / "data" / "input"
 
 def main():
-    image = load_image(input_resim)
-    piksel_data = image.tobytes()   
-    frekans = calculate_frequency(piksel_data)
-    encoder.encode(frekans, piksel_data, *image.size, orj_isim)  # Pass the image name without extension
+    arguments = sys.argv[1:]
+    file_name = arguments[0] if len(arguments) > 0 else "1.1.01.tiff"
+    input_file = file_path / file_name
+    if not input_file.exists():
+        relative_input = input_file.relative_to(file_path.parent)
+        print(f"File not found: {relative_input}")
+        return
     
+    input_file_size = input_file.stat().st_size
+
+    print(f"Source image file size: {input_file_size} bytes")
+    huff_file = encoder.encode(input_file)
+
+    output_file_size = huff_file.stat().st_size
+
+    print(f"Compressed file size: {output_file_size} bytes")
+
+    created_output_file = decoder.decode(huff_file)
+
+    print(f"Decoded image file size: {created_output_file.stat().st_size} bytes")
+
 if __name__ == "__main__":
     main()
