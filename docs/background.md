@@ -27,11 +27,11 @@ The whole talk is 8 minutes for five speakers, so background gets two slides. Th
 - An image is 8 bits per pixel, but most of those bits are not needed. $C = b/b'$ and $R = 1 - 1/C$.
 - Three kinds of redundancy: coding, spatial, irrelevant (lossy, not used by us).
 - The yardstick: entropy $H$. One word per pixel value cannot average below $H$.
-- Our four test images need between 5.9 and 7.9 bits per pixel at best with one word per pixel.
+- Our six test images need between 3.0 and 7.9 bits per pixel at best with one word per pixel (5.9 to 7.9 on the photos and texture mosaic, 2.98 on the 8-value region map).
 
 **Slide 2: Why simple methods are not enough**
 - Fixed 8-bit code: ignores the histogram.
-- Run-length coding: 128:1 on constant rows, but about 0.5 on real photos (the data doubles).
+- Run-length coding: 128:1 on constant rows (and 38.5:1 on a flat region map), but about 0.5 to 0.8 on real photos (the data grows).
 - Shannon–Fano (top-down): not always optimal (2.31 against 2.30 bits in our example).
 - Hand-over: Huffman 1952 fixes the code optimally, bottom-up. LZW 1984 needs no probabilities and finds repeated patterns.
 
@@ -56,13 +56,13 @@ A constant image has $H = 0$ (no surprise). A uniform histogram has $H = 8$ bits
 No. $H$ comes from the histogram only. If you shuffle the pixels, $H$ stays the same but the spatial redundancy is destroyed. This is why $H$ of single pixels is not the final limit for real images.
 
 **Why can PNG beat the single-pixel entropy?**
-PNG first predicts each pixel from its neighbours (its filters) and codes the differences, then applies DEFLATE (LZ77 plus Huffman coding). In our notebook the horizontal differences have lower entropy than the pixels (moon 6.71 to 5.51, desert 5.91 to 4.77, mandrill 7.36 to 6.35 bits). The texture mosaic gains almost nothing (7.91 to 7.82).
+PNG first predicts each pixel from its neighbours (its filters) and codes the differences, then applies DEFLATE (LZ77 plus Huffman coding). In our notebook the horizontal differences have lower entropy than the pixels (moon 6.71 to 5.51, desert 5.91 to 4.77, mandrill 7.36 to 6.35, motion scene 6.14 to 2.80, region map 2.98 to 0.12 bits). The texture mosaic gains almost nothing (7.91 to 7.82).
 
 **Is the entropy of the differences a fair estimate?**
 It is an estimate, not a bound. The mapping (pixel to difference) is reversible once the first column is stored, so no information is lost, but the first column costs a few bits and the difference range is $-255$ to $255$.
 
 **What is the biggest compression ratio a one-word-per-pixel code can reach?**
-$8/H$. For our images that is about 1.19 (moon), 1.35 (desert), 1.09 (mandrill) and 1.01 (texture mosaic). Real gains need neighbours or repeated patterns, not only a better code.
+$8/H$. For our images that is about 1.19 (moon), 1.35 (desert), 1.09 (mandrill), 1.01 (texture mosaic), 1.30 (motion scene) and 2.68 (region map). Real gains need neighbours or repeated patterns, not only a better code.
 
 **Why not code blocks of pixels, since that gets closer to $H$?**
 For 256 gray values, blocks of 2 pixels need $256^2 = 65{,}536$ code words and blocks of 3 need $16{,}777{,}216$. The table becomes too big, and it must be known by the decoder.
