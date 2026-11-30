@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from PIL import Image
 import decoder
 import encoder
 
@@ -28,6 +29,15 @@ def main():
     created_output_file = decoder.decode(huff_file)
 
     print(f"Decoded image file size: {created_output_file.stat().st_size} bytes")
+
+    # round-trip check: the decoded image must be exactly the same as the original
+    original = Image.open(input_file).convert("L")
+    decoded = Image.open(created_output_file)
+
+    if original.size == decoded.size and original.tobytes() == decoded.tobytes():
+        print("Round-trip OK: decoded image is identical to the original")
+    else:
+        print("Round-trip FAILED: decoded image is different!")
 
 if __name__ == "__main__":
     main()
