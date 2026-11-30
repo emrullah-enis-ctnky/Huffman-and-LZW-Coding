@@ -3,7 +3,9 @@ from pathlib import Path
 import decoder
 import encoder
 
-file_path = Path(__file__).parent.parent / "data" / "input"
+# project folder (this file is in src/huffman, so go 3 folders up)
+PROJECT_ROOT = Path(__file__).parent.parent.parent
+file_path = PROJECT_ROOT / "data" / "input"
 
 def main():
     arguments = sys.argv[1:]
