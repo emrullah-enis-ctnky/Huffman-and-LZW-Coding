@@ -1,0 +1,19 @@
+# Virtual environment
+.venv/
+venv/
+
+data/output/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# IDE
+.vscode/
+
+# Test
+.pytest_cache/
+
+# Generated files
+*.huff
+*.lzw
