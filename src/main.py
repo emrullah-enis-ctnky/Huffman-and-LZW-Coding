@@ -4,8 +4,8 @@ from PIL import Image
 import decoder
 import encoder
 
-# project folder (this file is in src/huffman, so go 3 folders up)
-PROJECT_ROOT = Path(__file__).parent.parent.parent
+# project folder (this file is in src, so go 2 folders up)
+PROJECT_ROOT = Path(__file__).parent.parent
 file_path = PROJECT_ROOT / "data" / "input"
 
 def main():

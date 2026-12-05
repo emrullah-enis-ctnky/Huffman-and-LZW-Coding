@@ -4,8 +4,8 @@ from PIL import Image
 
 HEADER_FORMAT = ">4sBIIHQ"
 
-# project folder (this file is in src/huffman, so go 3 folders up)
-PROJECT_ROOT = Path(__file__).parent.parent.parent
+# project folder (this file is in src, so go 2 folders up)
+PROJECT_ROOT = Path(__file__).parent.parent
 
 def build_canonical_codes(code_lengths):
     ordered = sorted((length, symbol) for symbol, length in code_lengths.items())

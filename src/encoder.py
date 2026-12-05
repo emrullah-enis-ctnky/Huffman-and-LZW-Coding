@@ -7,8 +7,8 @@ from PIL import Image
 
 HEADER_FORMAT = ">4sBIIHQ"
 
-# project folder (this file is in src/huffman, so go 3 folders up)
-PROJECT_ROOT = Path(__file__).parent.parent.parent
+# project folder (this file is in src, so go 2 folders up)
+PROJECT_ROOT = Path(__file__).parent.parent
 
 class Node:
     def __init__(self, symbol=None, frequency=0, left=None, right=None):
