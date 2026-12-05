@@ -7,6 +7,9 @@ from PIL import Image
 
 HEADER_FORMAT = ">4sBIIHQ"
 
+# project folder (this file is in src, so go 2 folders up)
+PROJECT_ROOT = Path(__file__).parent.parent
+
 class Node:
     def __init__(self, symbol=None, frequency=0, left=None, right=None):
         self.symbol = symbol
@@ -105,7 +108,7 @@ def encode(image_path):
     if bit_count:
         encoded_data.append(current_byte << (8 - bit_count))
 
-    output_path = Path(__file__).parent.parent / "data" / "output" / f"{image_path.stem}.huff"
+    output_path = PROJECT_ROOT / "data" / "output" / f"{image_path.stem}.huff"
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     with output_path.open("wb") as file:
@@ -118,6 +121,5 @@ def encode(image_path):
             file.write(struct.pack(">BB", symbol, length))
         file.write(encoded_data)
 
-    project_root = Path(__file__).parent.parent
-    print(f"Huffman file created: {output_path.relative_to(project_root)}")
+    print(f"Huffman file created: {output_path.relative_to(PROJECT_ROOT)}")
     return output_path

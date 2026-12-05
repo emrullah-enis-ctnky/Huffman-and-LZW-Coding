@@ -4,6 +4,9 @@ from PIL import Image
 
 HEADER_FORMAT = ">4sBIIHQ"
 
+# project folder (this file is in src, so go 2 folders up)
+PROJECT_ROOT = Path(__file__).parent.parent
+
 def build_canonical_codes(code_lengths):
     ordered = sorted((length, symbol) for symbol, length in code_lengths.items())
     codes = {}
@@ -101,9 +104,8 @@ def decode(input_path):
             raise ValueError("Nonzero padding bits in compressed data.")
 
     image = Image.frombytes("L", (width, height), bytes(pixels))
-    output_path = Path(__file__).parent.parent / "data" / "output" / f"{input_path.stem}.tiff"
+    output_path = PROJECT_ROOT / "data" / "output" / f"{input_path.stem}.tiff"
     output_path.parent.mkdir(parents=True, exist_ok=True)
     image.save(output_path, format="TIFF")
-    project_root = Path(__file__).parent.parent
-    print(f"Decoded image created: {output_path.relative_to(project_root)}")
+    print(f"Decoded image created: {output_path.relative_to(PROJECT_ROOT)}")
     return output_path
