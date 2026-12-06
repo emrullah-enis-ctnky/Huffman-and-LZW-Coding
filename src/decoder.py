@@ -2,48 +2,33 @@ import struct
 from pathlib import Path
 from PIL import Image
 
-# Big-endian header: magic, version, width, height, symbol count, total payload bits
+# Big-endian header: magic, version, width, height, tree size in bytes, total payload bits
 HEADER_FORMAT = ">4sBIIHQ"
+VERSION = 2
 
-def build_canonical_codes(code_lengths):
-    # Rebuild the exact same canonical codes the encoder produced, from lengths only
-    # (shorter codes first, ties broken by symbol value)
-    ordered = sorted((length, symbol) for symbol, length in code_lengths.items())
-    codes = {}
-    code = 0
-    previous_length = 0
+class Node:
+    # A node in the Huffman tree: leaves hold a symbol, internal nodes hold children
+    def __init__(self, symbol=None, left=None, right=None):
+        self.symbol = symbol
+        self.left = left
+        self.right = right
 
-    for length, symbol in ordered:
-        # Moving to a longer length: shift the code left to append zero bits
-        code <<= length - previous_length
-        # The code must fit in `length` bits, otherwise the lengths are impossible
-        if code >= (1 << length):
-            raise ValueError("Invalid or oversubscribed Huffman code lengths.")
-        codes[symbol] = (code, length)
-        # Next symbol gets the next consecutive code value
-        code += 1
-        previous_length = length
+def deserialize_tree(data, position=0):
+    # Read the tag byte at the current position
+    tag = data[position]
 
-    return codes
+    # Tag 1: leaf. The next byte is the gray level, so the node ends 2 bytes later.
+    if tag == 1:
+        return Node(symbol=data[position + 1]), position + 2
 
+    # Tag 0: internal node. The left subtree comes first, then the right subtree.
+    # Each call returns where it stopped reading, so the next one continues from there.
+    if tag == 0:
+        left, position = deserialize_tree(data, position + 1)
+        right, position = deserialize_tree(data, position)
+        return Node(left=left, right=right), position
 
-def build_decode_tree(codes):
-    # Binary tree stored as nested dicts: keys 0/1 are branches, "symbol" marks a leaf
-    root = {}
-    for symbol, (code, length) in codes.items():
-        node = root
-        # Walk the code bit by bit from the most significant bit, creating nodes as needed
-        for shift in range(length - 1, -1, -1):
-            # Hitting a leaf mid-path means an earlier code is a prefix of this one
-            if "symbol" in node:
-                raise ValueError("A Huffman code is a prefix of another code.")
-            bit = (code >> shift) & 1
-            node = node.setdefault(bit, {})
-        # The final node must be new and empty, otherwise two codes collide
-        if node or "symbol" in node:
-            raise ValueError("Duplicate or conflicting Huffman code.")
-        node["symbol"] = symbol
-    return root
+    raise ValueError("Invalid node tag in Huffman tree.")
 
 
 def decode(input_path):
@@ -55,27 +40,20 @@ def decode(input_path):
         if len(header) != header_size:
             raise ValueError("Incomplete HUFF header.")
 
-        magic, version, width, height, symbol_count, total_bits = struct.unpack(
+        magic, version, width, height, tree_size, total_bits = struct.unpack(
             HEADER_FORMAT, header
         )
-        if magic != b"HUFF" or version != 1:
+        if magic != b"HUFF" or version != VERSION:
             raise ValueError("Unsupported HUFF file or version.")
-        if width == 0 or height == 0 or symbol_count == 0 or symbol_count > 256:
-            raise ValueError("Invalid dimensions or symbol count in HUFF header.")
+        if width == 0 or height == 0 or tree_size == 0:
+            raise ValueError("Invalid dimensions or tree size in HUFF header.")
 
-        # Code-length table: one (symbol, length) byte pair per symbol
-        table_data = file.read(symbol_count * 2)
-        if len(table_data) != symbol_count * 2:
-            raise ValueError("Incomplete Huffman code-length table.")
+        # Serialized tree
+        tree_data = file.read(tree_size)
+        if len(tree_data) != tree_size:
+            raise ValueError("Incomplete Huffman tree.")
 
-        code_lengths = {}
-        for index in range(symbol_count):
-            symbol, length = struct.unpack_from(">BB", table_data, index * 2)
-            if length == 0 or symbol in code_lengths:
-                raise ValueError("Invalid or duplicate code-length entry.")
-            code_lengths[symbol] = length
-
-        # Everything after the table is the compressed bitstream
+        # Everything after the tree is the compressed bitstream
         compressed_data = file.read()
 
     # The payload size must match the bit count in the header (rounded up to bytes)
@@ -83,38 +61,45 @@ def decode(input_path):
     if len(compressed_data) != expected_bytes:
         raise ValueError("Compressed data size does not match the header.")
 
-    # Rebuild the codes and the lookup tree used for decoding
-    codes = build_canonical_codes(code_lengths)
-    root = build_decode_tree(codes)
+    root, end = deserialize_tree(tree_data)
+    if end != len(tree_data):
+        raise ValueError("Unexpected extra bytes after the Huffman tree.")
     pixels = bytearray()
-    node = root
     pixel_count = width * height
 
-    # Read the bitstream one bit at a time, most significant bit first
-    for bit_index in range(total_bits):
-        byte_index = bit_index // 8
-        bit_position = 7 - (bit_index % 8)
-        bit = (compressed_data[byte_index] >> bit_position) & 1
-        # Follow the branch; a missing branch means the data matches no valid code
-        if bit not in node:
-            raise ValueError("Invalid Huffman bit sequence.")
-        node = node[bit]
-        # Leaf reached: emit the pixel and restart from the root for the next code
-        if "symbol" in node:
-            pixels.append(node["symbol"])
+    if root.symbol is not None:
+        # One-symbol alphabet: the root is a leaf and every pixel is a single 0 bit
+        for bit_index in range(total_bits):
+            bit = (compressed_data[bit_index // 8] >> (7 - bit_index % 8)) & 1
+            if bit != 0:
+                raise ValueError("Invalid Huffman bit sequence.")
+            pixels.append(root.symbol)
             if len(pixels) > pixel_count:
                 raise ValueError("Decoded more pixels than the image dimensions allow.")
-            node = root
+        node = root
+    else:
+        node = root
+        # Read the bitstream one bit at a time, most significant bit first
+        for bit_index in range(total_bits):
+            byte_index = bit_index // 8
+            bit_position = 7 - (bit_index % 8)
+            bit = (compressed_data[byte_index] >> bit_position) & 1
+            # Follow the branch: 0 = left, 1 = right
+            node = node.right if bit else node.left
+            # Leaf reached: emit the pixel and restart from the root for the next code
+            if node.symbol is not None:
+                pixels.append(node.symbol)
+                if len(pixels) > pixel_count:
+                    raise ValueError("Decoded more pixels than the image dimensions allow.")
+                node = root
 
-    # Integrity checks on the decoded result
-    # The stream must not stop in the middle of a code
-    if node is not root:
-        raise ValueError("Compressed data ends in the middle of a Huffman code.")
+        # The stream must not stop in the middle of a code
+        if node is not root:
+            raise ValueError("Compressed data ends in the middle of a Huffman code.")
+
+    # Integrity check on the decoded result
     if len(pixels) != pixel_count:
         raise ValueError("Decoded pixel count does not match image dimensions.")
-    # Re-add the code lengths of all decoded pixels; must equal the header's bit count
-    if total_bits != sum(code_lengths[symbol] for symbol in pixels):
-        raise ValueError("Bit count does not match the decoded pixels.")
 
     # Unused bits in the last byte are padding and must be zero (as the encoder writes them)
     if total_bits % 8 and compressed_data:
