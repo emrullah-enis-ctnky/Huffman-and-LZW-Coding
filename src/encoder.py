@@ -5,8 +5,9 @@ from itertools import count
 from pathlib import Path
 from PIL import Image
 
-# Big-endian header: magic, version, width, height, symbol count, total payload bits
+# Big-endian header: magic, version, width, height, tree size in bytes, total payload bits
 HEADER_FORMAT = ">4sBIIHQ"
+VERSION = 2
 
 class Node:
     # A node in the Huffman tree: leaves hold a symbol, internal nodes hold children
@@ -40,43 +41,33 @@ def build_huffman_tree(frequencies):
     return heap[0][2]
 
 
-def get_code_lengths(root):
-    # Maps each symbol to its code length (its depth in the tree)
-    lengths = {}
-
-    def visit(node, depth):
-        # Leaf reached: record its depth as the code length
-        if node.symbol is not None:
-            # A one-symbol alphabet still needs one bit per pixel.
-            lengths[node.symbol] = max(depth, 1)
-            return
-        visit(node.left, depth + 1)
-        visit(node.right, depth + 1)
-
-    visit(root, 0)
-    return lengths
-
-
-def build_canonical_codes(code_lengths):
-    # Canonical Huffman: only lengths matter, codes are rebuilt in a fixed order
-    # (shorter codes first, ties broken by symbol value)
-    ordered = sorted((length, symbol) for symbol, length in code_lengths.items())
+def build_codes(root):
+    # Walk the tree: left edge = bit 0, right edge = bit 1.
+    # Maps each symbol to (code value, code length).
     codes = {}
-    code = 0
-    previous_length = 0
 
-    for length, symbol in ordered:
-        # Moving to a longer length: shift the code left to append zero bits
-        code <<= length - previous_length
-        # The code must fit in `length` bits, otherwise the lengths are impossible
-        if code >= (1 << length):
-            raise ValueError("Invalid Huffman code lengths.")
-        codes[symbol] = (code, length)
-        # Next symbol gets the next consecutive code value
-        code += 1
-        previous_length = length
+    # A one-symbol alphabet has a single leaf as root; it still needs one bit per pixel.
+    if root.symbol is not None:
+        codes[root.symbol] = (0, 1)
+        return codes
 
+    def visit(node, code, length):
+        if node.symbol is not None:
+            codes[node.symbol] = (code, length)
+            return
+        visit(node.left, code << 1, length + 1)
+        visit(node.right, (code << 1) | 1, length + 1)
+
+    visit(root, 0, 0)
     return codes
+
+
+def serialize_tree(node):
+    # Leaf: tag 1, then the gray level
+    if node.symbol is not None:
+        return bytes([1, node.symbol])
+    # Internal node: tag 0, then the whole left subtree, then the whole right subtree
+    return bytes([0]) + serialize_tree(node.left) + serialize_tree(node.right)
 
 def encode(image_path):
     image_path = Path(image_path)
@@ -96,12 +87,12 @@ def encode(image_path):
         raise ValueError("Pixel data size does not match image dimensions.")
 
     # Count how often each gray level appears
-    actual_frequencies = Counter(pixel_data)
+    frequencies = Counter(pixel_data)
 
-    # Build the tree, extract code lengths, then assign canonical codes
-    tree = build_huffman_tree(actual_frequencies)
-    code_lengths = get_code_lengths(tree)
-    codes = build_canonical_codes(code_lengths)
+    # Build the Huffman tree, derive the codes from it, and serialize the tree itself
+    tree = build_huffman_tree(frequencies)
+    codes = build_codes(tree)
+    tree_bytes = serialize_tree(tree)
 
     # Bit packing state: bytes written so far, the byte being filled,
     # how many bits it holds, and the total number of bits emitted
@@ -132,14 +123,12 @@ def encode(image_path):
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     with output_path.open("wb") as file:
-        # File layout: header, code-length table, then the compressed bitstream
+        # File layout: header, serialized Huffman tree, then the compressed bitstream
         file.write(struct.pack(
-            HEADER_FORMAT, b"HUFF", 1, width, height,
-            len(code_lengths), total_bits
+            HEADER_FORMAT, b"HUFF", VERSION, width, height,
+            len(tree_bytes), total_bits
         ))
-        # Each entry stores a grayscale symbol and its canonical code length.
-        for symbol, length in sorted(code_lengths.items()):
-            file.write(struct.pack(">BB", symbol, length))
+        file.write(tree_bytes)
         file.write(encoded_data)
 
     project_root = Path(__file__).parent.parent
