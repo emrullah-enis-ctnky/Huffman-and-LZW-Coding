@@ -17,3 +17,5 @@ __pycache__/
 # Generated files
 *.huff
 *.lzw
+# Jupyter
+.ipynb_checkpoints/
