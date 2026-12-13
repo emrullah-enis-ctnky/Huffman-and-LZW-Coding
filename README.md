@@ -20,7 +20,7 @@ From-scratch implementations and experimental evaluation of **Huffman coding** (
 2. **[`notebooks/lzw.ipynb`](notebooks/lzw.ipynb)** — LZW encoder, decoder, bit packing, and experiments
    - From-scratch LZW encoder and decoder supporting both `"freeze"` and `"reset"` (`CLEAR` code) dictionary-full policies and the $KwKwK$ decoder special case.
    - Reproduction of Welch (1984) Figure 5 / Table 3 and Gonzalez & Woods (4th ed.) Example 8.7 (`90` bits vs. `128` raw bits, `1.42:1`).
-   - Fixed-width and variable-width ($8 \to \texttt{max\_bits}$) MSB-first bit packing and self-contained `.lzw` (`LZW1`) binary file format (14-byte header + packed bitstream), verified bit-exact on disk.
+   - Fixed-width and variable-width (8 → `max_bits`) MSB-first bit packing and self-contained `.lzw` (`LZW1`) binary file format (14-byte header + packed bitstream), verified bit-exact on disk.
    - Comparison against first-order Shannon entropy $H$, our Huffman encoder (`src/encoder.py`), and PNG across all 12 test images.
    - Parameter and paper experiments: `max_bits` sweep (`9`–`16`), `freeze` vs. `reset` with fixed vs. variable width (checking Welch's ~7% claim on 10,000-byte prefixes), and independent block-size study (Welch's Figure 3 in spirit).
 
